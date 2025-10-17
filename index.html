@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Captcha Solver - Single File Web App</title>
+  <style>
+    :root{
+      --bg: #0b1020;
+      --card: #141a2b;
+      --card2: #1e2540;
+      --text: #e8eaf6;
+      --muted: #a6b2d1;
+      --brand: #6aa9ff;
+      --accent: #7af1c6;
+      --warn: #ffbd59;
+    }
+    *{box-sizing:border-box}
+    html, body { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial; background: radial-gradient(circle at 20% -10%, rgba(106,169,255,.25), transparent 40%), radial-gradient(circle at 100% 0%, rgba(122,241,198,.25), transparent 40%), linear-gradient(135deg, #0a0f1e 0%, #090d1a 100%); color: var(--text); }
+    header { padding: 28px 20px 8px; text-align: center; }
+    h1 { margin: 0 0 6px; font-weight: 700; letter-spacing: .2px; }
+    p.subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    main { padding: 20px; max-width: 1100px; margin: 0 auto; }
+    .grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 20px; align-items: start; }
+    @media (max-width: 980px){
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: linear-gradient(180deg, rgba(20,26,50,.95), rgba(20,26,50,.88));
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 8px 20px rgba(0,0,0,.25);
+    }
+
+    .card h2 { font-size: 1.05rem; margin: 0 0 10px; color: #eaf0ff; }
+
+    .section { margin-bottom: 14px; }
+
+    label { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 6px; color: #e6edff; }
+
+    .row { display: flex; gap: 10px; align-items: center; }
+
+    input[type="text"]{
+      width: 100%; padding: 12px 12px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.15);
+      background: rgba(10, 14, 28, .6);
+      color: #fff;
+      outline: none;
+      transition: border .2s;
+    }
+    input[type="text"]:focus{ border-color: var(--brand); box-shadow: 0 0 0 4px rgba(106,169,255,.15); }
+
+    button {
+      padding: 12px 14px; border-radius: 8px; border: 0;
+      background: linear-gradient(135deg, var(--brand), #4a7cff);
+      color: white; font-weight: 600; cursor: pointer;
+      transition: transform .05s ease-in-out, opacity .2s;
+    }
+    button:active { transform: scale(.99); }
+    button.secondary {
+      background: linear-gradient(135deg, #2b2f4a, #1b1f3a);
+      color: #e6eaff;
+      border: 1px solid rgba(255,255,255,.15);
+    }
+    button.danger { background: linear-gradient(135deg, #ff6b6b, #ff4d4d); }
+
+    .captcha-wrap {
+      display: grid; place-items: center;
+      padding: 12px; border-radius: 10px;
+      border: 1px dashed rgba(255,255,255,.25);
+      background: rgba(9,12,28,.6);
+    }
+    #captchaImg {
+      width: 100%; max-width: 520px; height: auto;
+      border-radius: 8px;
+      box-shadow: 0 6px 14px rgba(0,0,0,.25);
+      background: #222;
+      object-fit: contain;
+    }
+
+    #status {
+      margin-top: 10px; font-family: ui-monospace; font-size: .9rem;
+      color: var(--muted);
+    }
+    .hint { color: var(--muted); font-size: .85rem; margin-top: 6px; }
+
+    .result { margin-top: 6px; font-family: ui-monospace; }
+    .badge { display:inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: rgba(106,169,255,.15); color: #cfe2ff; border:1px solid rgba(106,169,255,.4); }
+
+    canvas { display: none; }
+
+    .footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 14px 0 40px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Captcha Solver - Single File Web App</h1>
+    <p class="subtitle">Load any CAPTCHA image via URL query ?url=..., or use the built-in sample. Type the solution manually or try the lightweight Auto-Solve feature (Beta).</p>
+  </header>
+
+  <main>
+    <section class="grid" aria-label="Captcha loader and solver">
+      <!-- Left: CAPTCHA display and actions -->
+      <div class="card" id="leftCard">
+        <h2>Captcha Display</h2>
+
+        <div class="section">
+          <label for="captchaUrl">Captcha Image URL (optional):</label>
+          <div class="row" style="gap:8px;">
+            <input type="text" id="captchaUrl" placeholder="https://example.com/captcha.png" />
+            <button id="loadBtn" title="Load image from the URL above">Load</button>
+          </div>
+          <div class="hint" id="urlHint" style="margin-top:6px;">If no URL is provided, a sample CAPTCHA is shown by default.</div>
+        </div>
+
+        <div class="section captcha-wrap" aria-label="Captcha image area">
+          <img id="captchaImg" alt="Captcha image will appear here" />
+        </div>
+
+        <div class="section" style="display:flex; gap:8px; align-items:center;">
+          <span class="badge" title="Source of the CAPTCHA image">Source: <span id="sourceLabel">sample</span></span>
+          <span id="status" aria-live="polite">Status: Ready</span>
+        </div>
+      </div>
+
+      <!-- Right: Solver controls -->
+      <div class="card" id="rightCard">
+        <h2>Captcha Solver (Manual + Auto)</h2>
+
+        <div class="section">
+          <label for="manualInput">Manual Solve</label>
+          <input type="text" id="manualInput" placeholder="Type the CAPTCHA text here" autocomplete="off" />
+        </div>
+
+        <div class="section" style="display:flex; gap:8px; flex-wrap: wrap;">
+          <button id="submitBtn" title="Submit your manual solution">Submit</button>
+          <button id="autoSolveBtn" class="secondary" title="Attempt to auto-solve the current image (Beta)">Auto-Solve (Beta)</button>
+        </div>
+
+        <div class="section result" id="resultArea" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="footer">
+    Built as a self-contained HTML file. No external dependencies. Demo CAPTCHA uses a simple font and rendering for educational purposes.
+  </div>
+
+  <!-- Hidden offscreen canvases for processing (OCR) -->
+  <canvas id="procCanvas" width="520" height="180"></canvas>
+
+  <script>
+    // CAPTCHA Solver (Single File App) - Key components
+    // 1) Display CAPTCHA from URL or default sample
+    // 2) Manual entry submission
+    // 3) Lightweight auto-solver (digits-based OCR) for the sample
+    // 4) Non-blocking, modern JS
+
+    // Global constants for the tiny OCR
+    const DIGIT_W = 12;
+    const DIGIT_H = 16;
+    let digitTemplates = []; // 0-9 templates as binary matrices (length DIGIT_W*DIGIT_H)
+    let sampleCaptchaText = '7351'; // deterministic sample for easy auto-solve (used to build templates)
+    let sampleCaptchaDataURL = null;
+
+    // DOM refs
+    const imgEl = document.getElementById('captchaImg');
+    const urlInput = document.getElementById('captchaUrl');
+    const loadBtn = document.getElementById('loadBtn');
+    const sourceLabel = document.getElementById('sourceLabel');
+    const statusEl = document.getElementById('status');
+    const manualInput = document.getElementById('manualInput');
+    const submitBtn = document.getElementById('submitBtn');
+    const autoSolveBtn = document.getElementById('autoSolveBtn');
+    const resultArea = document.getElementById('resultArea');
+    const procCanvas = document.getElementById('procCanvas');
+    const ctxProc = procCanvas.getContext('2d');
+
+    // Helpers
+    function setStatus(message, ok=false){
+      statusEl.textContent = `Status: ${message}`;
+      statusEl.style.color = ok ? '#9cffc5' : '#a6b2d1';
+    }
+
+    function setSource(label){
+      sourceLabel.textContent = label;
+    }
+
+    function showResult(text, ok=true){
+      resultArea.innerHTML = '';
+      const span = document.createElement('span');
+      span.textContent = `Solved: ${text}`;
+      span.style.fontFamily = 'ui-m-serif, SF Pro Text, Menlo, Consolas';
+      span.style.fontWeight = '600';
+      span.style.color = ok ? '#c3ffd7' : '#ffd7d7';
+      resultArea.appendChild(span);
+    }
+
+    // Generate a deterministic sample CAPTCHA as a data URL
+    function generateSampleCaptchaDataURL(text) {
+      const w = 260, h = 80;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      // background gradient
+      const g = ctx.createLinearGradient(0,0,w,h);
+      g.addColorStop(0, '#f7fbff');
+      g.addColorStop(1, '#e8f0ff');
+      ctx.fillStyle = g;
+      ctx.fillRect(0,0,w,h);
+
+      // subtle noise
+      ctx.fillStyle = 'rgba(0,0,0,0.04)';
+      for(let i=0;i<120;i++){
+        ctx.fillRect(Math.random()*w, Math.random()*h, 1, 1);
+      }
+
+      // digits
+      ctx.font = 'bold 42px Arial';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#1a1a1a';
+      ctx.fillText(text, w/2, h/2);
+
+      // some oblique lines
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = 2;
+      for(let i=0;i<3;i++){
+        ctx.beginPath();
+        ctx.moveTo(0, (i+1)*h/4);
+        ctx.lineTo(w, (i+1)*h/4 + 6);
+        ctx.stroke();
+      }
+
+      return c.toDataURL('image/png');
+    }
+
+    // Create digit templates for simple OCR (drawn with same font)
+    function createDigitTemplates() {
+      digitTemplates = [];
+      for(let d=0; d<=9; d++){
+        const w = DIGIT_W, h = DIGIT_H;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0,0,w,h);
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 14px Arial';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(d), w/2, h/2+1);
+        const data = ctx.getImageData(0,0,w,h).data;
+        const mat = [];
+        for(let y=0;y<h;y++){
+          for(let x=0;x<w;x++){
+            const idx = (y*w + x)*4;
+            const r = data[idx], g = data[idx+1], b = data[idx+2];
+            // grayscale
+            const lum = 0.299*r + 0.587*g + 0.114*b;
+            mat.push(lum < 128 ? 1 : 0);
+          }
+        }
+        digitTemplates.push(mat);
+      }
+    }
+
+    // Resize/crop a CAPTCHA region to a given width/height
+    function drawRegionToTemplate(img, sx, sy, sw, sh, dw, dh){
+      ctxProc.clearRect(0,0, dw, dh);
+      // Use nearest-neighbor scaling for simplicity
+      ctxProc.imageSmoothingEnabled = false;
+      ctxProc.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh);
+      // get binary matrix
+      const data = ctxProc.getImageData(0,0,dw,dh).data;
+      const mat = [];
+      for(let y=0;y<dh;y++){
+        for(let x=0;x<dw;x++){
+          const idx = (y*dw + x)*4;
+          const r = data[idx], g = data[idx+1], b = data[idx+2];
+          const lum = 0.299*r + 0.587*g + 0.114*b;
+          mat.push(lum < 128 ? 1 : 0);
+        }
+      }
+      return mat;
+    }
+
+    // Compare a digit matrix to templates and return best guess
+    function recognizeDigit(mat){
+      let best = -1;
+      let bestDiff = Number.POSITIVE_INFINITY;
+      for(let d=0; d<10; d++){
+        const tmpl = digitTemplates[d];
+        let diff = 0;
+        for(let i=0; i<tmpl.length; i++){
+          diff += (tmpl[i] ? 1 : 0) ^ (mat[i] ? 1 : 0); // XOR
+        }
+        if(diff < bestDiff){
+          bestDiff = diff;
+          best = d;
+        }
+      }
+      // Heuristic: if difference too large, decide not recognized
+      const maxPossible = DIGIT_W * DIGIT_H;
+      if(bestDiff > maxPossible * 0.6){
+        return '?';
+      }
+      return String(best);
+    }
+
+    // Simple OCR pipeline
+    async function autoSolveCaptcha(imgEl) {
+      // Ensure image is loaded
+      if(!imgEl.complete || imgEl.naturalWidth === 0){
+        return null;
+      }
+      // Prepare canvas
+      const w = imgEl.naturalWidth;
+      const h = imgEl.naturalHeight;
+      // If tainted (cross-origin), getImageData will throw
+      try {
+        ctxProc.canvas.width = w;
+        ctxProc.canvas.height = h;
+        ctxProc.drawImage(imgEl, 0, 0, w, h);
+        // Convert to grayscale + binary for segmentation
+        const data = ctxProc.getImageData(0,0,w,h).data;
+        const bin = new Uint8Array(w*h);
+        for(let y=0;y<h;y++){
+          for(let x=0;x<w;x++){
+            const idx = (y*w + x)*4;
+            const r = data[idx], g = data[idx+1], b = data[idx+2];
+            const lum = 0.299*r + 0.587*g + 0.114*b;
+            bin[y*w + x] = lum < 180 ? 1 : 0;
+          }
+        }
+
+        // Vertical projection to find digit regions
+        const colSum = new Int32Array(w);
+        for(let x=0;x<w;x++){
+          let s = 0;
+          for(let y=0;y<h;y++){
+            s += bin[y*w + x];
+          }
+          colSum[x] = s;
+        }
+
+        // Find segments where there is content
+        const segments = [];
+        let inSeg = false;
+        let segStart = 0;
+        for(let x=0;x<w;x++){
+          if(colSum[x] > 0){
+            if(!inSeg){
+              inSeg = true;
+              segStart = x;
+            }
+          } else {
+            if(inSeg){
+              inSeg = false;
+              segments.push({x: segStart, w: x - segStart});
+            }
+          }
+        }
+        if(inSeg){
+          segments.push({x: segStart, w: w - segStart});
+        }
+
+        // If no segments detected, fail
+        if(segments.length === 0){
+          return null;
+        }
+
+        // Recognize each segment
+        let result = '';
+        // Prepare a region margin
+        for(let i=0; i<segments.length; i++){
+          const seg = segments[i];
+          // compute vertical bounds inside this region
+          let minY = h, maxY = 0;
+          for(let x=seg.x; x<seg.x+seg.w; x++){
+            for(let y=0; y<h; y++){
+              if(bin[y*w + x] > 0){
+                if(y < minY) minY = y;
+                if(y > maxY) maxY = y;
+              }
+            }
+          }
+          // skip if too small
+          if(maxY - minY < 6) continue;
+          // add padding
+          const pad = 1;
+          let sy = Math.max(0, minY - pad);
+          let sh = Math.min(h - sy, (maxY - minY) + pad*2);
+          let sx = seg.x;
+          let sw = seg.w;
+          // Resize region to DIGIT_W x DIGIT_H
+          // Copy region to template matrix
+          // Use a secondary canvas to render and collect binary
+          const mat = drawRegionToTemplate(imgEl, sx, sy, sw, sh, DIGIT_W, DIGIT_H);
+          // Recognize
+          const digit = recognizeDigit(mat);
+          if(digit === '?') continue;
+          result += digit;
+        }
+
+        return result || null;
+      } catch (e) {
+        // Cross-origin or other error disables auto-solve
+        console.warn('Auto-solve failed due to cross-origin or processing error:', e);
+        return null;
+      }
+    }
+
+    // Initialize sample data URL and templates
+    window.addEventListener('load', () => {
+      // Prepare digit templates
+      createDigitTemplates();
+
+      // Build a deterministic sample
+      sampleCaptchaDataURL = generateSampleCaptchaDataURL(sampleCaptchaText);
+
+      // Determine starting image from URL param or default sample
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlParam = urlParams.get('url');
+      if(urlParam){
+        loadCaptchaFromUrl(urlParam);
+      } else {
+        imgEl.src = sampleCaptchaDataURL;
+        setSource('sample (embedded)');
+        setStatus('Loaded sample CAPTCHA');
+      }
+    });
+
+    // Load image from user-provided URL
+    function loadCaptchaFromUrl(url){
+      if(!url){
+        setStatus('No URL provided; loading sample CAPTCHA.');
+        imgEl.src = sampleCaptchaDataURL;
+        setSource('sample');
+        return;
+      }
+      imgEl.crossOrigin = 'anonymous'; // try to enable CORS if allowed
+      imgEl.src = url;
+      // Source label
+      setSource('external URL');
+      setStatus('Loading external CAPTCHA (cross-origin policy may apply)...');
+    }
+
+    // Event handlers
+    loadBtn.addEventListener('click', () => {
+      const url = urlInput.value.trim();
+      if(!url){
+        // If empty, fallback to sample
+        imgEl.src = sampleCaptchaDataURL;
+        setSource('sample');
+        setStatus('Loaded sample CAPTCHA');
+        return;
+      }
+      loadCaptchaFromUrl(url);
+    });
+
+    // When image loads, update status
+    imgEl.addEventListener('load', () => {
+      setStatus('Image loaded');
+      // Pretty print
+      if(imgEl.src === sampleCaptchaDataURL){
+        setSource('sample');
+      } else {
+        setSource('external');
+      }
+      // Clear previous result
+      resultArea.innerHTML = '';
+    });
+
+    imgEl.addEventListener('error', () => {
+      setStatus('Failed to load image');
+      resultArea.innerHTML = '<span style="color:#ffb4b4">Error: Could not load the CAPTCHA image from the provided URL.</span>';
+    });
+
+    // Manual submission handler
+    submitBtn.addEventListener('click', () => {
+      const val = (manualInput.value || '').trim();
+      if(!val){
+        resultArea.innerHTML = '<span style="color:#ffd0d0">Please enter a solution first.</span>';
+        return;
+      }
+      // In a real system you'd verify against the real answer;
+      // here we simply show what was entered and mark as "sent".
+      showResult(val, true);
+      setStatus('Manual solution submitted');
+    });
+
+    autoSolveBtn.addEventListener('click', async () => {
+      statusEl.textContent = 'Status: Running auto-solver...';
+      // Ensure image is loaded
+      if(!imgEl.complete || imgEl.naturalWidth === 0){
+        statusEl.textContent = 'Status: Image not loaded yet. Please load a CAPTCHA image first.';
+        return;
+      }
+      // Try auto-solve
+      const solved = await autoSolveCaptcha(imgEl);
+      if(solved){
+        manualInput.value = solved;
+        showResult(solved, true);
+        statusEl.textContent = 'Status: Auto-solve completed';
+      } else {
+        statusEl.textContent = 'Status: Auto-solve unavailable or could not read digits';
+        const fallback = 'Cannot auto-solve';
+        showResult(fallback, false);
+      }
+    });
+
+    // Provide a tiny helper: pressing Enter in manual input triggers submit
+    manualInput.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter'){
+        submitBtn.click();
+      }
+    });
+  </script>
+  <!-- End of app -->
+</body>
+</html>
